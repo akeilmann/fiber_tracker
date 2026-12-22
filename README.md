@@ -2,7 +2,7 @@
 
 Fiber tracking of individual fibers in micro-CT volumes (so far only nonwoven scaffolds, more to come).
 
-The pipeline uses a U-Net, which predicts a centerline potential field and a contact potential field, with a graph-based topology optimizer that separates touching and crossing fibers into continuous, individually labeled instances.
+The pipeline uses a U-Net, which predicts a combined potential field for the centerline and fiber contact, with a graph-based topology optimizer that separates touching and crossing fibers into continuous, individually labeled instances.
 
 **Input:** a 3D grayscale or binary volume (`.tif`, `.tiff` or `.npy`).
 **Output:** a labeled instance volume and labeled centerlines (16-bit TIFF), optionally a GeoDict `.gad` fiber model.
@@ -256,17 +256,15 @@ where $P(b)$ penalizes connections that are not supported by the orientation fie
 
 ### `inference/run_inference.py`
 
-| Option | Default | Description |
-| :--- | :--- | :--- |
-| `--input` | first file in `data/fibers_to_segment/` | Input volume |
-| `--output-prefix` | `outputs/fiber` | Prefix of the output files |
-| `--mode` | `both` | `both`, `intensity` or `orientation` |
-| `--intensity-only` / `--orientation-only` | off | Run a single network |
-| `--intensity-ckpt`, `--orientation-ckpt` | `checkpoints/best_*.pth` | Checkpoints |
+| Option                                     | Default | Description |
+|:-------------------------------------------| :--- | :--- |
+| `--input`                                  | first file in `data/fibers_to_segment/` | Input volume |
+| `--output-prefix`                          | `outputs/fiber` | Prefix of the output files |
+| `--intensity-ckpt                          | `checkpoints/best_*.pth` | Checkpoints |
 | `--patch-size`, `--stride`, `--batch-size` | `64`, `32`, `4` | Sliding-window settings |
-| `--base-channels` | `32` | Network width (must match the checkpoint) |
-| `--chunk-size` | `32` | Number of slices written to disk at once |
-| `--export-npy` | off | Also write `float32` `.npy` fields |
+| `--base-channels`                          | `32` | Network width (must match the checkpoint) |
+| `--chunk-size`                             | `32` | Number of slices written to disk at once |
+| `--export-npy`                             | off | Also write `float32` `.npy` fields |
 
 ### `inference/run_topology_optimization.py`
 
@@ -321,18 +319,16 @@ fiber_segmentation_pipeline/
 ├── inference/                 Sliding-window inference and topology optimization entry points
 ├── topology_optimizer/        Optimization steps, border cleanup, GeoDict export, evaluation
 ├── training/                  Training scripts
-├── scripts/                   Fiber extraction and maintenance scripts
 ├── tests/                     Unit tests
 │
 ├── checkpoints/               Trained weights (not tracked by git)
 ├── outputs/                   Results (not tracked by git)
 └── data/                      Data (not tracked by git)
     ├── fibers_to_segment/     Volumes to segment
-    ├── synthetic/
-    │   ├── raw/               Synthetic .tif + .gad pairs
-    │   └── precomputed/       Generated training and test targets
-    └── curated/
-        └── patches/           Patches saved by the curation tool
+    └── synthetic/
+        ├── raw/               Synthetic .tif + .gad pairs
+        └── precomputed/       Generated training and test targets
+
 ```
 
 ---
