@@ -80,7 +80,6 @@ def train_intensity_model(
     real_train_dir='data/curated/patches',
     real_val_dir='data/curated/patches',
     real_data_dir=None,
-    real_stamp_prob=0.25,
     real_repeat=3,
     test_dir='data/synthetic/precomputed/test',
     train_on_all_data=False,
@@ -150,7 +149,6 @@ def train_intensity_model(
         intensity_paths=train_intensity_paths,
         orientation_paths=train_orientation_paths,
         real_data_dir=real_data_dir,
-        real_stamp_prob=real_stamp_prob,
         patch_size=patch_size,
         samples_per_epoch=samples_per_epoch,
         augment=True,
@@ -372,7 +370,6 @@ if __name__ == '__main__':
     parser.add_argument('--pretrained', type=str, default=None, help="Pretrained checkpoint path (default: None - train from scratch)")
     parser.add_argument('--real-only', action='store_true', help="Train exclusively on real curated patches (no synthetic data)")
     parser.add_argument('--train-on-all-data', action='store_true', help="Train on all real curated patches with no held-out validation")
-    parser.add_argument('--real-stamp-prob', type=float, default=0.25, help="Probability of stamping real fibers")
     parser.add_argument('--save-path', type=str, default='checkpoints/best_intensity_unet.pth')
     args = parser.parse_args()
 
@@ -387,7 +384,6 @@ if __name__ == '__main__':
         pretrained_path=args.pretrained,
         train_on_all_data=args.train_on_all_data,
         real_only=args.real_only,
-        real_stamp_prob=args.real_stamp_prob,
         save_path=args.save_path
     )
 

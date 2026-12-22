@@ -36,8 +36,6 @@ import numpy as np
 # Ensure project root is in sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from core.fiber_morpher import RealFiberInstance, RealFiberLibrary
-
 
 def normalize_patch_name(patch_arg):
     """Normalizes input like '1', 'patch_0001', 'patch_0001_vol.npy' -> 'patch_0001'."""

@@ -43,11 +43,10 @@ Dependencies: PyTorch, NumPy, SciPy, scikit-image, tifffile, Matplotlib, tqdm, F
 
 ### 1. Provide model checkpoints
 
-The pipeline needs two trained networks:
+The pipeline needs a trained network:
 
 ```
 checkpoints/best_intensity_unet.pth
-checkpoints/best_orientation_unet.pth
 ```
 
 Checkpoints are not stored in the repository. Either copy existing checkpoints into `checkpoints/`, or train them yourself as described in [Training Your Own Models](#training-your-own-models).
@@ -119,8 +118,7 @@ Training uses synthetic fiber volumes with known geometry, optionally complement
 ```mermaid
 flowchart LR
     A[Synthetic volumes] --> B[prepare_datasets.py]
-    B --> D[train_both.py]
-    C[Curated real patches] --> D
+    B --> D[train_intensity.py]
     D --> E[Checkpoints]
     E --> F[run_end_to_end.py]
 ```
@@ -146,85 +144,13 @@ python prepare_datasets.py
 
 This computes the target fields (centerline potential and orientation) for every model and splits them into `data/synthetic/precomputed/train/` and `data/synthetic/precomputed/test/` (90 % / 10 % by default, configurable with `--test-split`). With a single model, all data goes to training and validation is skipped.
 
-### Step 3: Train both networks
+### Step 3: Train network
 
 ```bash
-python training/train_both.py
+python training/train_intensity.py
 ```
 
 Defaults: 50 epochs, batch size 4, patches of 64³ voxels. The best weights are written to `checkpoints/best_intensity_unet.pth` and `checkpoints/best_orientation_unet.pth`.
-
-Common variants:
-
-```bash
-# Continue from existing checkpoints
-python training/train_both.py --pretrained
-
-# Train only one of the networks
-python training/train_both.py --mode intensity
-python training/train_both.py --mode orientation
-
-# Fine-tune on curated real patches only
-python training/train_both.py --real-only --train-on-all-data --pretrained
-```
-
-If curated patches exist in `data/curated/`, they are automatically mixed into training (see the next section).
-
----
-
-## Interactive Curation Tool
-
-The curation tool is a browser-based 3D editor for correcting segmentations and creating ground-truth patches from real data. These patches improve the models on your specific material.
-
-```bash
-python curation_tool/app.py
-```
-
-Then open http://127.0.0.1:5000 in a browser. A different port can be set with the `PORT` environment variable.
-
-### Basic workflow
-
-1. Load a raw volume or a segmentation (for example `outputs/fiber_resolution_final/instance_volume.tif`) via the file dialog or by drag and drop.
-2. A 96³ sub-volume is displayed with its automatically extracted centerlines.
-3. Correct the centerlines: select a fiber, add or remove waypoints, and split falsely merged fibers.
-4. Press `Space` to recompute the centerlines, then `Enter` to save the patch to `data/curated/patches/` and load the next one.
-
-### Keyboard shortcuts
-
-| Key | Action |
-| :--- | :--- |
-| `Space` | Recompute centerlines through the current waypoints |
-| `Enter` | Save the current patch and load the next one |
-| `R` | Load a new random sub-volume |
-| `F` | Focus the camera on the selected fiber |
-| `C` | Reset the crop to the full sub-volume |
-| `V` / `M` | Switch between surface, point-cloud and skeleton display |
-| `1` – `9` | Select the active fiber |
-
-Axis colors in the 3D view: red = X, green = Y, cyan = Z.
-
-### Extracting individual fibers for augmentation
-
-Fibers from curated patches can be extracted individually and then inserted into synthetic training volumes:
-
-```bash
-python scripts/extract_individual_fibers.py --list          # show patches and their status
-python scripts/extract_individual_fibers.py --patches 1 2 3 # extract from selected patches
-python scripts/extract_individual_fibers.py --all           # extract from all patches
-python scripts/extract_individual_fibers.py --remove 4      # remove fibers of one patch
-```
-
-Extracted fibers are stored in `data/curated/individual_fibers/`, and the fiber library `data/curated/fiber_library.pkl` is updated automatically.
-
-### Iterative improvement
-
-A typical refinement loop is:
-
-1. Train an initial model on synthetic data.
-2. Segment a real volume with `run_end_to_end.py`.
-3. Open the result in the curation tool, correct the regions with errors and save them as patches.
-4. Fine-tune with `python training/train_both.py --pretrained`.
-5. Repeat from step 2.
 
 ---
 
@@ -241,7 +167,6 @@ python inference/run_inference.py --input data/fibers_to_segment/my_sample.tif -
 Produces:
 
 - `outputs/my_sample_raw_probability.tif`: centerline potential, 16-bit TIFF (values 0–65535 correspond to 0–1).
-- `outputs/my_sample_orientation_rgb.tif`: orientation field as an 8-bit RGB TIFF, with absolute X, Y, Z components mapped to R, G, B.
 
 ### Topology optimization
 
@@ -263,11 +188,8 @@ To evaluate the result against a known ground truth, pass the reference `.gad` f
 ```mermaid
 flowchart LR
     V[Input volume] --> NI[Intensity U-Net]
-    V --> NO[Orientation U-Net]
     NI --> P[Centerline potential]
-    NO --> O[Orientation field]
     P --> T[Topology optimization]
-    O --> T
     T --> L[Labeled fibers]
 ```
 
@@ -276,9 +198,8 @@ flowchart LR
 A binary foreground mask cannot separate fibers that touch, since they form a single connected component. Instead, two networks predict continuous fields:
 
 - **Centerline potential** $I(x) \in [-1, 1]$. It is close to 1 on fiber centerlines, decays with distance from the centerline following a Gaussian profile, and becomes negative where two fibers touch. The negative values at contacts make adjacent fibers separable.
-- **Orientation field** $O(x)$. A unit vector tangent to the fiber at every foreground voxel. Fibers are not directed, so $O$ and $-O$ describe the same direction.
 
-The intensity network is trained with a foreground-weighted mean squared error combined with a soft Dice loss. The orientation network is trained with a sign-invariant cosine loss, $1 - |u \cdot v|$, weighted by the target potential.
+The intensity network is trained with a foreground-weighted mean squared error combined with a soft Dice loss. 
 
 Inference uses overlapping 64³ windows (stride 32) blended with Gaussian weights. Intermediate results are accumulated in memory-mapped files on disk, so volumes larger than the available RAM can be processed.
 
@@ -316,10 +237,6 @@ c(b) = w_g \, d_{\text{gap}}(b) + w_\theta \arccos \lvert \mathbf{O}_A \cdot \ma
 where $P(b)$ penalizes connections that are not supported by the orientation field along the gap. The optimizer selects connections that minimize the total cost under two constraints: each fragment end connects to at most one other end (fibers do not branch), and the resulting graph contains no cycles.
 
 **Label diffusion.** Labels are propagated from the centerlines to the full fiber volume, restricted to the foreground. Connected components containing a single fiber are labeled directly; components containing several touching fibers are split with a local watershed.
-
-### Training data augmentation
-
-Synthetic volumes provide exact ground truth but do not look like real data. To reduce this gap, real fibers extracted from curated patches are deformed along synthetic fiber paths and inserted into the training volumes. The paths are additionally perturbed by random displacements, small oscillations, flips and rotations. The target fields for these augmented volumes are computed from the known paths.
 
 ---
 
@@ -399,27 +316,6 @@ Synthetic volumes provide exact ground truth but do not look like real data. To 
 | `--test-split` | `0.10` | Fraction of models used for testing |
 | `--overwrite` | off | Recompute existing targets |
 
-### `training/train_both.py`
-
-| Option | Default | Description |
-| :--- | :--- | :--- |
-| `--mode` | `both` | `both`, `intensity` or `orientation` |
-| `--epochs` | `50` | Epochs per network |
-| `--batch-size` | `4` | Batch size |
-| `--grad-accum-steps` | `1` | Gradient accumulation steps |
-| `--patch-size` | `64` | Training patch size (voxels) |
-| `--samples-per-epoch` | `200` | Patches per epoch |
-| `--base-channels` | `32` | Network width |
-| `--lr` | `5e-4` | Learning rate |
-| `--pretrained` | off | Start from the checkpoints in `checkpoints/` |
-| `--pretrained-intensity`, `--pretrained-orientation` | none | Start from specific checkpoints |
-| `--real-data-dir` | `data/curated` | Curated real data |
-| `--real-stamp-prob` | `0.25` | Probability of inserting real fibers into a synthetic patch |
-| `--real-repeat` | `3` | Weight of curated patches relative to synthetic data |
-| `--real-only` | off | Train on curated patches only |
-| `--train-on-all-data` | off | Use all curated patches for training (no validation split) |
-| `--no-morph` | off | Disable fiber deformation augmentation |
-
 ### `scripts/extract_individual_fibers.py`
 
 | Option | Default | Description |
@@ -478,7 +374,7 @@ python -m unittest discover tests
 
 This project is released under the [MIT License](LICENSE).
 
-Parts of this codebase were developed with the assistance of AI coding tools (Google Gemini).
+Parts of this codebase were developed with the assistance of AI coding tools (Google Gemini, Anthropic's Claude).
 
 ## References
 
