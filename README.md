@@ -2,7 +2,7 @@
 
 Fiber tracking of individual fibers in micro-CT volumes (so far only nonwoven scaffolds, more to come).
 
-The pipeline combines two 3D U-Nets, which predict a centerline potential field, with a graph-based topology optimizer that separates touching and crossing fibers into continuous, individually labeled instances.
+The pipeline uses a U-Net, which predicts a centerline potential field and a contact potential field, with a graph-based topology optimizer that separates touching and crossing fibers into continuous, individually labeled instances.
 
 **Input:** a 3D grayscale or binary volume (`.tif`, `.tiff` or `.npy`).
 **Output:** a labeled instance volume and labeled centerlines (16-bit TIFF), optionally a GeoDict `.gad` fiber model.
@@ -244,7 +244,6 @@ where $P(b)$ penalizes connections that are not supported by the orientation fie
 | `--input` | first file in `data/fibers_to_segment/` | Input volume (`.tif`, `.tiff`, `.npy`) |
 | `--out` | `outputs/fiber_resolution_final` | Output directory |
 | `--intensity-ckpt` | `checkpoints/best_intensity_unet.pth` | Intensity network checkpoint |
-| `--orientation-ckpt` | `checkpoints/best_orientation_unet.pth` | Orientation network checkpoint |
 | `--patch-size` | `64` | Inference window size (voxels) |
 | `--stride` | `32` | Inference window stride (voxels) |
 | `--batch-size` | `4` | Inference batch size |
@@ -308,19 +307,6 @@ where $P(b)$ penalizes connections that are not supported by the orientation fie
 | `--test-split` | `0.10` | Fraction of models used for testing |
 | `--overwrite` | off | Recompute existing targets |
 
-### `scripts/extract_individual_fibers.py`
-
-| Option | Default | Description |
-| :--- | :--- | :--- |
-| `--list` | off | List curated patches and their extraction status |
-| `--patch ID` / `--patches ID ...` | none | Extract fibers from one or several patches |
-| `--all` | off | Extract fibers from all patches |
-| `--remove ID` | none | Remove the extracted fibers of a patch |
-| `--clear` | off | Remove all extracted fibers |
-| `--padding` | `2` | Margin around each extracted fiber (voxels) |
-| `--curated-dir` | `data/curated/patches` | Curated patches directory |
-| `--indiv-dir` | `data/curated/individual_fibers` | Output directory |
-
 ---
 
 ## Project Structure
@@ -346,8 +332,7 @@ fiber_segmentation_pipeline/
     │   ├── raw/               Synthetic .tif + .gad pairs
     │   └── precomputed/       Generated training and test targets
     └── curated/
-        ├── patches/           Patches saved by the curation tool
-        └── individual_fibers/ Extracted real fibers
+        └── patches/           Patches saved by the curation tool
 ```
 
 ---

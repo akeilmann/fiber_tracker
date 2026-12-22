@@ -79,7 +79,6 @@ def train_intensity_model(
     data_dir=['data/synthetic/precomputed/train'],
     real_train_dir='data/curated/patches',
     real_val_dir='data/curated/patches',
-    real_data_dir=None,
     real_repeat=3,
     test_dir='data/synthetic/precomputed/test',
     train_on_all_data=False,
@@ -148,7 +147,6 @@ def train_intensity_model(
         volume_paths=train_volume_paths,
         intensity_paths=train_intensity_paths,
         orientation_paths=train_orientation_paths,
-        real_data_dir=real_data_dir,
         patch_size=patch_size,
         samples_per_epoch=samples_per_epoch,
         augment=True,
@@ -163,7 +161,6 @@ def train_intensity_model(
             try:
                 test_dataset = Fiber3DPatchDataset(
                     data_dir=test_dir,
-                    real_data_dir=None,
                     patch_size=patch_size,
                     samples_per_epoch=50,
                     augment=False,
