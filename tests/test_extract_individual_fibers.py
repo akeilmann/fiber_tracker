@@ -10,9 +10,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 from scripts.extract_individual_fibers import (
     extract_fibers_from_patch,
     remove_extracted_fibers_for_patch,
-    get_available_patches,
     get_extracted_patch_counts,
-    sync_morpher_library,
     normalize_patch_name
 )
 from core.dataset import ensure_individual_fibers_extracted
@@ -106,14 +104,6 @@ class TestSelectiveFiberExtraction(unittest.TestCase):
         self.assertEqual(n_removed, 6)  # 2 fibers * 3 files (vol, int, ori)
         self.assertEqual(len(os.listdir(self.indiv_dir)), 0)
 
-    def test_morpher_library_sync(self):
-        # Extract patch_0002 only
-        extract_fibers_from_patch("patch_0002", curated_dir=self.curated_dir, indiv_dir=self.indiv_dir, verbose=False)
-        cache_path = os.path.join(self.tmp_dir.name, 'fiber_library.pkl')
-
-        # Sync library
-        sync_morpher_library(curated_dir=self.curated_dir, indiv_dir=self.indiv_dir, cache_path=cache_path, verbose=False)
-        self.assertTrue(os.path.exists(cache_path))
 
 
 

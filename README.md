@@ -2,7 +2,7 @@
 
 Fiber tracking of individual fibers in micro-CT volumes (so far only nonwoven scaffolds, more to come).
 
-The pipeline combines two 3D U-Nets, which predict a centerline potential field and a fiber orientation field, with a graph-based topology optimizer that separates touching and crossing fibers into continuous, individually labeled instances.
+The pipeline combines two 3D U-Nets, which predict a centerline potential field, with a graph-based topology optimizer that separates touching and crossing fibers into continuous, individually labeled instances.
 
 **Input:** a 3D grayscale or binary volume (`.tif`, `.tiff` or `.npy`).
 **Output:** a labeled instance volume and labeled centerlines (16-bit TIFF), optionally a GeoDict `.gad` fiber model.
@@ -15,14 +15,13 @@ The pipeline combines two 3D U-Nets, which predict a centerline potential field 
 2. [Quick Start](#quick-start)
 3. [Outputs](#outputs)
 4. [Training Your Own Models](#training-your-own-models)
-5. [Interactive Curation Tool](#interactive-curation-tool)
-6. [Running Stages Individually](#running-stages-individually)
-7. [How It Works](#how-it-works)
-8. [Command-Line Reference](#command-line-reference)
-9. [Project Structure](#project-structure)
-10. [Testing](#testing)
-11. [License](#license)
-12. [References](#references)
+5. [Running Stages Individually](#running-stages-individually)
+6. [How It Works](#how-it-works)
+7. [Command-Line Reference](#command-line-reference)
+8. [Project Structure](#project-structure)
+9. [Testing](#testing)
+10. [License](#license)
+11. [References](#references)
 
 ---
 
@@ -150,7 +149,7 @@ This computes the target fields (centerline potential and orientation) for every
 python training/train_intensity.py
 ```
 
-Defaults: 50 epochs, batch size 4, patches of 64³ voxels. The best weights are written to `checkpoints/best_intensity_unet.pth` and `checkpoints/best_orientation_unet.pth`.
+Defaults: 50 epochs, batch size 4, patches of 64³ voxels. The best weights are written to `checkpoints/best_intensity_unet.pth`.
 
 ---
 
@@ -174,12 +173,8 @@ Produces:
 python inference/run_topology_optimization.py \
     --volume data/fibers_to_segment/my_sample.tif \
     --intensity outputs/my_sample_raw_probability.tif \
-    --orientation outputs/my_sample_orientation_rgb.tif \
     --out outputs/my_sample_resolved
 ```
-
-To evaluate the result against a known ground truth, pass the reference `.gad` file with `--gad path/to/model.gad`.
-
 
 ---
 
@@ -195,7 +190,7 @@ flowchart LR
 
 ### Neural fields
 
-A binary foreground mask cannot separate fibers that touch, since they form a single connected component. Instead, two networks predict continuous fields:
+A binary foreground mask cannot separate fibers that touch, since they form a single connected component. Instead, the networks predicts a continuous field:
 
 - **Centerline potential** $I(x) \in [-1, 1]$. It is close to 1 on fiber centerlines, decays with distance from the centerline following a Gaussian profile, and becomes negative where two fibers touch. The negative values at contacts make adjacent fibers separable.
 
@@ -282,14 +277,11 @@ where $P(b)$ penalizes connections that are not supported by the orientation fie
 | `--intensity` | auto-detected | Centerline potential (`.tif` or `.npy`) |
 | `--orientation` | auto-detected | Orientation field (`.tif` or `.npy`) |
 | `--out` | `outputs/topology_resolved` | Output directory |
-| `--mode` | `direct` | `direct` (whole volume) or `chunked` |
-| `--chunk-size`, `--overlap` | `512`, `256` | Block size and overlap in chunked mode |
 | `--core-threshold` | `0.28` | Potential threshold for skeletonization |
 | `--sigma-prefilter` | `0.60` | Gaussian smoothing before skeletonization |
 | `--cut-border` | `32` | Border margin (voxels) |
 | `--border-mode` | `crop` | `crop` (reduce volume size) or `zero` (keep size) |
 | `--min-fiber-length` | `5` | Minimum fiber length (voxels) |
-| `--gad` | none | Ground-truth `.gad` file for evaluation |
 | `--export-gad`, `--gad-voxel-size` | off, `1e-06` | GeoDict export |
 | `--export-npy` | off | Also write `.npy` arrays |
 
@@ -328,7 +320,6 @@ where $P(b)$ penalizes connections that are not supported by the orientation fie
 | `--padding` | `2` | Margin around each extracted fiber (voxels) |
 | `--curated-dir` | `data/curated/patches` | Curated patches directory |
 | `--indiv-dir` | `data/curated/individual_fibers` | Output directory |
-| `--no-sync-library` | off | Do not update the fiber library |
 
 ---
 
@@ -340,11 +331,10 @@ fiber_segmentation_pipeline/
 ├── prepare_datasets.py        Target computation for synthetic training data
 ├── requirements.txt
 │
-├── core/                      Networks, losses, datasets, target generation, fiber deformation
+├── core/                      Networks, losses, datasets, target generation
 ├── inference/                 Sliding-window inference and topology optimization entry points
 ├── topology_optimizer/        Optimization steps, border cleanup, GeoDict export, evaluation
 ├── training/                  Training scripts
-├── curation_tool/             Browser-based 3D curation tool
 ├── scripts/                   Fiber extraction and maintenance scripts
 ├── tests/                     Unit tests
 │

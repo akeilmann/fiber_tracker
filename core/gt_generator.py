@@ -18,7 +18,6 @@ def compute_analytical_orientation_from_gad(
     """
     alpha = 0.3  # TODO
     sigma_min = 0.7
-    delta = 1.0
     t0 = time.time()
     print(f"Loading GAD geometry file: {gad_path}...", flush=True)
     with open(gad_path, 'r', encoding='utf-8') as f:
@@ -140,13 +139,13 @@ def compute_analytical_orientation_from_gad(
     g1[g1 < 1e-4] = 0.0
 
     # 2. Intersection Gaussian Field G_cross(x) centered at crossing pixels (where two fibers intersect)
-    sigma_cross = 1.5
     r2 = all_spine_r[indices[np.arange(len(dists)), diff_col_idx]]
+    delta = min(1.0, 0.5*r2)
     s1, s2 = primary_dists - r1, sec_dists - r2
     cross_mask = has_diff & (s1 <= delta) & (s2 <= delta)
     #cross_mask = (primary_dists <= 3.0) & (sec_dists <= 3.0)
     g_cross = np.zeros_like(primary_dists)
-    g_cross[cross_mask] = np.exp(- (primary_dists[cross_mask]**2 + sec_dists[cross_mask]**2) / (2.0 * (sigma_cross ** 2)))
+    g_cross[cross_mask] = np.exp(- (max(s1,0)**2 + max(s2,0)**2) / (2.0 * (delta ** 2)))
 
     # 3. Subtracted Probability Field I(x) = G1(x) - 1.5 * G_cross(x) in [-1, 1]
     # Single fiber centerlines -> +1.0
