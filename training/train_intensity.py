@@ -4,6 +4,7 @@ import tempfile
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import time
 import math
+import random
 import numpy as np
 import torch
 from torch.utils.data import DataLoader
@@ -78,8 +79,9 @@ def _evaluate_full_volume_dice(model, loss_fn, volume_paths, intensity_paths, de
 def train_intensity_model(
     data_dir=['data/synthetic/precomputed/train'],
     real_train_dir='data/curated/patches',
-    real_val_dir='data/curated/patches',
+    val_dir='data/synthetic/precomputed/val',
     real_repeat=3,
+    seed=42,
     test_dir='data/synthetic/precomputed/test',
     train_on_all_data=False,
     real_only=False,
@@ -94,6 +96,9 @@ def train_intensity_model(
     save_path='checkpoints/best_intensity_unet.pth',
     figure_path='outputs/intensity_training_curves.png'
 ):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print("=" * 80, flush=True)
     print(f" TRAINING INDEPENDENT INTENSITY SPECIALIST (IntensityUNet3D) ON {device}", flush=True)
@@ -109,9 +114,9 @@ def train_intensity_model(
     print(f"  - Model Channels: {effective_base_channels} | Batch Size: {batch_size} | Epochs: {epochs}")
     print(f"  - Patch Size: {patch_size}x{patch_size}x{patch_size} | Samples/Epoch: {samples_per_epoch}")
     if train_on_all_data:
-        print(f"  - Train Data: {data_dir} + {real_val_dir} (all real curated patches; no held-out validation)")
+        print(f"  - Train Data: {data_dir} + {val_dir} (all real curated patches; no held-out validation)")
     else:
-        print(f"  - Train Data: {data_dir} + {real_train_dir} x{real_repeat} (held-out real validation from {real_val_dir})")
+        print(f"  - Train Data: {data_dir} + {real_train_dir} x{real_repeat} (held-out real validation from {val_dir})")
     print(f"  - Warm-Start Pretrained Path: {pretrained_path}")
     print(f"  - Save Path: {save_path}")
     print("=" * 80, flush=True)
@@ -125,13 +130,13 @@ def train_intensity_model(
         train_volume_paths, train_intensity_paths, train_orientation_paths = collect_dataset_triplets(data_dir)
 
     if train_on_all_data:
-        real_triplets = collect_dataset_triplets(real_val_dir)
+        real_triplets = collect_dataset_triplets(val_dir)
         train_volume_paths += real_triplets[0]
         train_intensity_paths += real_triplets[1]
         train_orientation_paths += real_triplets[2]
         val_volume_paths, val_intensity_paths, val_orientation_paths = [], [], []
     else:
-        real_train_triplets, real_val_triplets = split_real_validation_triplets(real_val_dir)
+        real_train_triplets, real_val_triplets = split_real_validation_triplets(val_dir)
         real_repeat = max(1, int(real_repeat))
         real_train_triplets = (
             real_train_triplets[0] * real_repeat,
@@ -141,7 +146,9 @@ def train_intensity_model(
         train_volume_paths += real_train_triplets[0]
         train_intensity_paths += real_train_triplets[1]
         train_orientation_paths += real_train_triplets[2]
-        val_volume_paths, val_intensity_paths, val_orientation_paths = real_val_triplets
+        val_volume_paths, val_intensity_paths, val_orientation_paths = collect_dataset_triplets(val_dir)
+        if not val_volume_paths:
+            raise FileNotFoundError(f"No validation data found in '{val_dir}'")
 
     train_dataset = Fiber3DPatchDataset(
         volume_paths=train_volume_paths,
@@ -199,8 +206,7 @@ def train_intensity_model(
     loss_fn = IntensityLoss(intensity_weight=1.0, dice_weight=1.0, neg_weight=1.0)
     scaler = torch.amp.GradScaler('cuda', enabled=(device.type == 'cuda'))
 
-    best_val_dice = float('-inf')
-    best_test_loss = float('inf')
+    best_val_loss = float('-inf')
     history = {'train_loss': [], 'train_dice': [], 'test_loss': [], 'test_dice': [], 'val_loss': [], 'val_dice': [], 'lr': []}
 
     t0 = time.time()
@@ -265,10 +271,11 @@ def train_intensity_model(
                 flush=True
             )
 
-            if val_dice > best_val_dice:
-                best_val_dice = val_dice
+            if val_loss < best_val_loss:
+                best_val_loss = val_loss
                 torch.save({
                     'epoch': epoch,
+                    'seed': seed,
                     'model_state_dict': model.state_dict(),
                     'base_channels': effective_base_channels,
                     'patch_size': patch_size,
@@ -297,7 +304,7 @@ def train_intensity_model(
 
     print("\n" + "=" * 80, flush=True)
     if val_volume_paths:
-        print(f" INTENSITY TRAINING COMPLETE IN {(time.time()-t0)/60:.2f} MIN! BEST VAL DICE: {best_val_dice:.4f}", flush=True)
+        print(f" INTENSITY TRAINING COMPLETE IN {(time.time()-t0)/60:.2f} MIN! BEST VAL LOSS: {best_val_loss:4f}", flush=True)
     else:
         print(f" INTENSITY TRAINING COMPLETE IN {(time.time()-t0)/60:.2f} MIN!", flush=True)
     print("=" * 80, flush=True)
@@ -336,7 +343,7 @@ def train_intensity_model(
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.5))
     axes[0].plot(range(1, epochs + 1), history['train_loss'], label='Train Loss', color='blue', lw=2)
     if history['val_loss']:
-        axes[0].plot(range(1, epochs + 1), history['val_loss'], label='Val Loss (Real Split)', color='red', linestyle='--', lw=2)
+        axes[0].plot(range(1, epochs + 1), history['val_loss'], label='Val Loss (Split)', color='red', linestyle='--', lw=2)
     axes[0].set_title('Intensity Potential Loss', fontweight='bold')
     axes[0].set_xlabel('Epoch')
     axes[0].grid(True, alpha=0.3)
@@ -344,7 +351,7 @@ def train_intensity_model(
 
     axes[1].plot(range(1, epochs + 1), history['train_dice'], label='Train Dice', color='teal', lw=2)
     if history['val_dice']:
-        axes[1].plot(range(1, epochs + 1), history['val_dice'], label='Val Dice (Real Split)', color='purple', linestyle='--', lw=2)
+        axes[1].plot(range(1, epochs + 1), history['val_dice'], label='Val Dice (Split)', color='purple', linestyle='--', lw=2)
     axes[1].set_title('Centerline Dice Score', fontweight='bold')
     axes[1].set_xlabel('Epoch')
     axes[1].grid(True, alpha=0.3)
@@ -368,6 +375,7 @@ if __name__ == '__main__':
     parser.add_argument('--real-only', action='store_true', help="Train exclusively on real curated patches (no synthetic data)")
     parser.add_argument('--train-on-all-data', action='store_true', help="Train on all real curated patches with no held-out validation")
     parser.add_argument('--save-path', type=str, default='checkpoints/best_intensity_unet.pth')
+    parser.add_argument('--seed', type=int, default=42)
     args = parser.parse_args()
 
     train_intensity_model(
@@ -381,6 +389,7 @@ if __name__ == '__main__':
         pretrained_path=args.pretrained,
         train_on_all_data=args.train_on_all_data,
         real_only=args.real_only,
-        save_path=args.save_path
+        save_path=args.save_path,
+        seed=args.seed
     )
 
