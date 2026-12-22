@@ -41,6 +41,7 @@ def compute_analytical_orientation_from_gad(
     all_spine_tangs = []
     all_spine_objs = []
     all_spine_r = []
+    spacings = []
 
     for obj_idx in range(1, num_objects + 1):
         obj_key = f'Object{obj_idx}'
@@ -92,6 +93,7 @@ def compute_analytical_orientation_from_gad(
         all_spine_tangs.append(dense_tangs)
         all_spine_objs.append(np.full(len(dense_pts), obj_idx, dtype=np.int32))
 
+        spacings.append(np.linalg.norm(np.diff(dense_pts, axis=0), axis=1).mean())
         r_vox = obj["Diameter"] / 2 / voxel_length
         all_spine_r.append(np.full(len(dense_pts), r_vox, np.float32))
 
@@ -112,7 +114,9 @@ def compute_analytical_orientation_from_gad(
 
     print(f"Querying exact centerline & intersection distances for {len(fiber_coords)} fiber voxels...", flush=True)
     t_query = time.time()
-    dists, indices = kdtree.query(fiber_coords, k=8, workers=-1)
+    max_radius = all_spine_r.max()
+    k = np.min(len(all_spine_pts), int(np.ceil(2*(max_radius + 1)/np.min(spacings))) + 2)
+    dists, indices = kdtree.query(fiber_coords, k=k, workers=-1)
     print(f"KDTree query complete in {time.time() - t_query:.2f}s!", flush=True)
 
     primary_indices = indices[:, 0]
@@ -140,12 +144,11 @@ def compute_analytical_orientation_from_gad(
 
     # 2. Intersection Gaussian Field G_cross(x) centered at crossing pixels (where two fibers intersect)
     r2 = all_spine_r[indices[np.arange(len(dists)), diff_col_idx]]
-    delta = min(1.0, 0.5*r2)
+    delta = np.min(1.0, 0.5*np.min(r1, r2))
     s1, s2 = primary_dists - r1, sec_dists - r2
     cross_mask = has_diff & (s1 <= delta) & (s2 <= delta)
-    #cross_mask = (primary_dists <= 3.0) & (sec_dists <= 3.0)
     g_cross = np.zeros_like(primary_dists)
-    g_cross[cross_mask] = np.exp(- (max(s1,0)**2 + max(s2,0)**2) / (2.0 * (delta ** 2)))
+    g_cross[cross_mask] = np.exp(- (np.max(s1,0)**2 + np.max(s2,0)**2) / (2.0 * (delta ** 2)))
 
     # 3. Subtracted Probability Field I(x) = G1(x) - 1.5 * G_cross(x) in [-1, 1]
     # Single fiber centerlines -> +1.0
