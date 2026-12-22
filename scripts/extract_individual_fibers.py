@@ -217,29 +217,6 @@ def clear_all_extracted_fibers(indiv_dir='data/curated/individual_fibers', verbo
     return removed_count
 
 
-def sync_morpher_library(curated_dir='data/curated/patches', indiv_dir='data/curated/individual_fibers', cache_path='data/curated/fiber_library.pkl', verbose=True):
-    """
-    Rebuilds data/curated/fiber_library.pkl containing only fibers from patches
-    that currently have stamps in indiv_dir.
-    """
-    extracted_counts = get_extracted_patch_counts(indiv_dir)
-    extracted_patch_names = set(extracted_counts.keys())
-
-    if verbose:
-        print(f"Synchronizing morpher library '{cache_path}' with {len(extracted_patch_names)} donor patches...", flush=True)
-
-    if not extracted_patch_names:
-        os.makedirs(os.path.dirname(cache_path) if os.path.dirname(cache_path) else '.', exist_ok=True)
-        with open(cache_path, 'wb') as fp:
-            pickle.dump([], fp)
-        if verbose:
-            print("Morpher library synchronized: 0 donor fibers (no patches extracted).", flush=True)
-        return 0
-
-    lib = RealFiberLibrary(curated_dir=curated_dir, cache_path=cache_path, min_length=75, allowed_patches=extracted_patch_names, force_rebuild=True)
-    if verbose:
-        print(f"Morpher library synchronized: {len(lib.fibers)} continuous fibers across {len(extracted_patch_names)} donor patches.", flush=True)
-    return len(lib.fibers)
 
 
 def main():
@@ -252,9 +229,7 @@ def main():
     parser.add_argument('--clear', action='store_true', help="Clear all extracted individual fibers from directory")
     parser.add_argument('--curated-dir', type=str, default='data/curated/patches', help="Curated patches directory (default: data/curated/patches)")
     parser.add_argument('--indiv-dir', type=str, default='data/curated/individual_fibers', help="Individual fibers output directory (default: data/curated/individual_fibers)")
-    parser.add_argument('--library-cache', type=str, default='data/curated/fiber_library.pkl', help="Path to cached fiber morpher library (default: data/curated/fiber_library.pkl)")
     parser.add_argument('--padding', type=int, default=2, help="Voxel margin padding around extracted fiber stamp bounding boxes (default: 2)")
-    parser.add_argument('--no-sync-library', action='store_true', help="Do not update data/curated/fiber_library.pkl")
     args = parser.parse_args()
 
     # If --list specified or no action given:
@@ -267,15 +242,11 @@ def main():
     # Handle --clear
     if args.clear:
         clear_all_extracted_fibers(indiv_dir=args.indiv_dir, verbose=True)
-        if not args.no_sync_library:
-            sync_morpher_library(curated_dir=args.curated_dir, indiv_dir=args.indiv_dir, cache_path=args.library_cache, verbose=True)
         return
 
     # Handle --remove
     if args.remove:
         remove_extracted_fibers_for_patch(args.remove, indiv_dir=args.indiv_dir, verbose=True)
-        if not args.no_sync_library:
-            sync_morpher_library(curated_dir=args.curated_dir, indiv_dir=args.indiv_dir, cache_path=args.library_cache, verbose=True)
         return
 
     # Collect target patches for extraction
@@ -314,9 +285,6 @@ def main():
         )
 
     print(f"\nExtraction complete: {total_stamps} total fiber stamps extracted.")
-
-    if not args.no_sync_library:
-        sync_morpher_library(curated_dir=args.curated_dir, indiv_dir=args.indiv_dir, cache_path=args.library_cache, verbose=True)
 
 
 if __name__ == '__main__':

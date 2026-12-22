@@ -432,7 +432,6 @@ Synthetic volumes provide exact ground truth but do not look like real data. To 
 | `--padding` | `2` | Margin around each extracted fiber (voxels) |
 | `--curated-dir` | `data/curated/patches` | Curated patches directory |
 | `--indiv-dir` | `data/curated/individual_fibers` | Output directory |
-| `--library-cache` | `data/curated/fiber_library.pkl` | Fiber library file |
 | `--no-sync-library` | off | Do not update the fiber library |
 
 ---
@@ -462,8 +461,7 @@ fiber_segmentation_pipeline/
     │   └── precomputed/       Generated training and test targets
     └── curated/
         ├── patches/           Patches saved by the curation tool
-        ├── individual_fibers/ Extracted real fibers
-        └── fiber_library.pkl  Fiber library used for augmentation
+        └── individual_fibers/ Extracted real fibers
 ```
 
 ---

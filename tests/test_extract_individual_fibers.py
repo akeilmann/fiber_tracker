@@ -16,7 +16,6 @@ from scripts.extract_individual_fibers import (
     normalize_patch_name
 )
 from core.dataset import ensure_individual_fibers_extracted
-from core.fiber_morpher import RealFiberLibrary
 
 
 class TestSelectiveFiberExtraction(unittest.TestCase):
@@ -116,10 +115,6 @@ class TestSelectiveFiberExtraction(unittest.TestCase):
         sync_morpher_library(curated_dir=self.curated_dir, indiv_dir=self.indiv_dir, cache_path=cache_path, verbose=False)
         self.assertTrue(os.path.exists(cache_path))
 
-        # RealFiberLibrary loads only patch_0002
-        lib = RealFiberLibrary(curated_dir=self.curated_dir, cache_path=cache_path)
-        for f in lib.fibers:
-            self.assertEqual(f.patch_index, 2)
 
 
 if __name__ == '__main__':
