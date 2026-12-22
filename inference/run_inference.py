@@ -1,16 +1,8 @@
 """
 run_inference.py
 ================
-Runs GPU-accelerated 3D sliding-window inference using the Decoupled Specialist Models:
-  1. Intensity Specialist (IntensityUNet3D) -> continuous radial intensity potential field I(x) in [-1.0, 1.0]
-  2. Orientation Specialist (OrientationUNet3D) -> continuous 3D unit tangent vector field O(x) = (Vz, Vy, Vx)
-
-Features:
-  - Selectable inference modes: 'both' (default), 'intensity' (intensity-only), or 'orientation' (orientation-only)
-  - Zero-RAM-overflow streamed architecture: uses disk-backed memory mapped accumulators (np.lib.format.open_memmap)
-    and chunked normalization, preventing ArrayMemoryError even on huge >50 GB volumes.
-  - Chunked BigTIFF export for memory-safe ImageJ visualization.
-  - Exports float32 .npy arrays and standard .tif stacks.
+Runs GPU-accelerated 3D sliding-window inference:
+  Intensity Specialist (IntensityUNet3D) -> continuous radial intensity potential field I(x) in [-1.0, 1.0]
 """
 
 import os
@@ -27,7 +19,7 @@ from tqdm import tqdm
 # Ensure package root is in path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from core.models import IntensityUNet3D, OrientationUNet3D, infer_base_channels_from_checkpoint
+from core.models import IntensityUNet3D, infer_base_channels_from_checkpoint
 
 
 def get_default_input_volume(target_dir='data/fibers_to_segment'):
@@ -186,39 +178,17 @@ def predict_sliding_window(
 def run_inference(
     input_path=None,
     intensity_ckpt='checkpoints/best_intensity_unet.pth',
-    orientation_ckpt='checkpoints/best_orientation_unet.pth',
     patch_size=64,
     stride=32,
     batch_size=4,
     base_channels=32,
     output_prefix='outputs/fiber',
-    mode='both',
     chunk_size=32,
     export_npy=False
 ):
     if input_path is None:
         input_path = get_default_input_volume()
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    mode_normalized = mode.lower().replace('-', '_')
-
-    if mode_normalized in ('intensity', 'intensity_only', 'int'):
-        do_intensity = True
-        do_orientation = False
-        mode_label = "INTENSITY ONLY"
-    elif mode_normalized in ('orientation', 'orientation_only', 'ori'):
-        do_intensity = False
-        do_orientation = True
-        mode_label = "ORIENTATION ONLY"
-    elif mode_normalized in ('both', 'all'):
-        do_intensity = True
-        do_orientation = True
-        mode_label = "DUAL SPECIALISTS (INTENSITY + ORIENTATION)"
-    else:
-        raise ValueError(f"Unknown mode: '{mode}'. Choose from 'both', 'intensity', or 'orientation'.")
-
-    print("=" * 85, flush=True)
-    print(f" FAST NEURAL FIELD INFERENCE [{mode_label}] ON {device} ", flush=True)
-    print("=" * 85, flush=True)
 
     out_dir = os.path.dirname(output_prefix) if os.path.dirname(output_prefix) else '.'
     os.makedirs(out_dir, exist_ok=True)
@@ -256,142 +226,76 @@ def run_inference(
     gc.collect()
 
     out_npy_int = f"{output_prefix}_intensity.npy"
-    out_npy_ori = f"{output_prefix}_orientation.npy"
 
     # 2. Predict Intensity Potential Field with Specialist 1
-    if do_intensity:
-        print("\n--- Running Sliding Window Inference with IntensityUNet3D ---", flush=True)
-        if os.path.exists(intensity_ckpt):
-            ckpt_int = torch.load(intensity_ckpt, map_location=device)
-            intensity_base_channels = infer_base_channels_from_checkpoint(ckpt_int, default=base_channels)
-            intensity_model = IntensityUNet3D(in_channels=1, base_channels=intensity_base_channels).to(device)
-            intensity_model.load_state_dict(ckpt_int['model_state_dict'])
-            print(f"Loaded Intensity checkpoint: {intensity_ckpt}", flush=True)
-        else:
-            raise FileNotFoundError(f"Intensity checkpoint not found: {intensity_ckpt}")
-
-        t_int = time.time()
-        final_int_mmap = predict_sliding_window(
-            intensity_model,
-            vol_float,
-            out_npy_path=out_npy_int,
-            patch_size=patch_size,
-            stride=stride,
-            device=device,
-            out_channels=1,
-            batch_size=batch_size,
-            desc="Intensity Specialist",
-            temp_dir=out_dir,
-            chunk_size=chunk_size
-        )
-        del intensity_model
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-        gc.collect()
-
-        int_min = float(final_int_mmap.min())
-        int_max = float(final_int_mmap.max())
-        print(f"Intensity prediction complete in {time.time()-t_int:.2f}s! Range: [{int_min:.3f}, {int_max:.3f}]", flush=True)
-
-        # Streamed BigTIFF export in uint16
-        tif_int_path = f"{output_prefix}_raw_probability.tif"
-        temp_u16_path = f"{output_prefix}_u16.tmp"
-        mmap_u16 = np.lib.format.open_memmap(temp_u16_path, mode='w+', dtype=np.uint16, shape=(D, H, W))
-        for z_start in range(0, D, chunk_size):
-            z_end = min(z_start + chunk_size, D)
-            chunk = np.clip(final_int_mmap[z_start:z_end], 0.0, 1.0)
-            mmap_u16[z_start:z_end] = (chunk * 65535.0).astype(np.uint16)
-        mmap_u16.flush()
-        del final_int_mmap
-        gc.collect()
-
-        tifffile.imwrite(tif_int_path, mmap_u16, compression='zlib', metadata={'axes': 'ZYX'}, bigtiff=True)
-        del mmap_u16
-        gc.collect()
-        if os.path.exists(temp_u16_path):
-            try:
-                os.remove(temp_u16_path)
-            except Exception:
-                pass
+    print("\n--- Running Sliding Window Inference with IntensityUNet3D ---", flush=True)
+    if os.path.exists(intensity_ckpt):
+        ckpt_int = torch.load(intensity_ckpt, map_location=device)
+        intensity_base_channels = infer_base_channels_from_checkpoint(ckpt_int, default=base_channels)
+        intensity_model = IntensityUNet3D(in_channels=1, base_channels=intensity_base_channels).to(device)
+        intensity_model.load_state_dict(ckpt_int['model_state_dict'])
+        print(f"Loaded Intensity checkpoint: {intensity_ckpt}", flush=True)
     else:
-        print("\n--- Skipping Intensity Specialist (Mode = Orientation Only) ---", flush=True)
+        raise FileNotFoundError(f"Intensity checkpoint not found: {intensity_ckpt}")
 
-    # 3. Predict 3D Orientation Vector Field with Specialist 2
-    if do_orientation:
-        print("\n--- Running Sliding Window Inference with OrientationUNet3D ---", flush=True)
-        if os.path.exists(orientation_ckpt):
-            ckpt_ori = torch.load(orientation_ckpt, map_location=device)
-            orientation_base_channels = infer_base_channels_from_checkpoint(ckpt_ori, default=base_channels)
-            orientation_model = OrientationUNet3D(in_channels=1, base_channels=orientation_base_channels).to(device)
-            orientation_model.load_state_dict(ckpt_ori['model_state_dict'])
-            print(f"Loaded Orientation checkpoint: {orientation_ckpt}", flush=True)
-        else:
-            raise FileNotFoundError(f"Orientation checkpoint not found: {orientation_ckpt}")
+    t_int = time.time()
+    final_int_mmap = predict_sliding_window(
+        intensity_model,
+        vol_float,
+        out_npy_path=out_npy_int,
+        patch_size=patch_size,
+        stride=stride,
+        device=device,
+        out_channels=1,
+        batch_size=batch_size,
+        desc="Intensity Specialist",
+        temp_dir=out_dir,
+        chunk_size=chunk_size
+    )
+    del intensity_model
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    gc.collect()
 
-        t_ori = time.time()
-        final_ori_mmap = predict_sliding_window(
-            orientation_model,
-            vol_float,
-            out_npy_path=out_npy_ori,
-            patch_size=patch_size,
-            stride=stride,
-            device=device,
-            out_channels=3,
-            batch_size=batch_size,
-            desc="Orientation Specialist",
-            temp_dir=out_dir,
-            chunk_size=chunk_size
-        )
-        del orientation_model
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-        gc.collect()
+    int_min = float(final_int_mmap.min())
+    int_max = float(final_int_mmap.max())
+    print(f"Intensity prediction complete in {time.time()-t_int:.2f}s! Range: [{int_min:.3f}, {int_max:.3f}]", flush=True)
 
-        print(f"Orientation prediction complete in {time.time()-t_ori:.2f}s! Shape: {final_ori_mmap.shape}", flush=True)
+    # Streamed BigTIFF export in uint16
+    tif_int_path = f"{output_prefix}_raw_probability.tif"
+    temp_u16_path = f"{output_prefix}_u16.tmp"
+    mmap_u16 = np.lib.format.open_memmap(temp_u16_path, mode='w+', dtype=np.uint16, shape=(D, H, W))
+    for z_start in range(0, D, chunk_size):
+        z_end = min(z_start + chunk_size, D)
+        chunk = np.clip(final_int_mmap[z_start:z_end], 0.0, 1.0)
+        mmap_u16[z_start:z_end] = (chunk * 65535.0).astype(np.uint16)
+    mmap_u16.flush()
+    del final_int_mmap
+    gc.collect()
 
-        # Streamed BigTIFF export in RGB uint8
-        tif_ori_path = f"{output_prefix}_orientation_rgb.tif"
-        temp_rgb_path = f"{output_prefix}_rgb.tmp"
-        mmap_rgb = np.lib.format.open_memmap(temp_rgb_path, mode='w+', dtype=np.uint8, shape=(D, H, W, 3))
-        for z_start in range(0, D, chunk_size):
-            z_end = min(z_start + chunk_size, D)
-            chunk_ori = np.abs(final_ori_mmap[:, z_start:z_end, :, :]) * 255.0
-            mmap_rgb[z_start:z_end] = np.transpose(chunk_ori.astype(np.uint8), (1, 2, 3, 0))
-        mmap_rgb.flush()
-        del final_ori_mmap
-        gc.collect()
+    tifffile.imwrite(tif_int_path, mmap_u16, compression='zlib', metadata={'axes': 'ZYX'}, bigtiff=True)
+    del mmap_u16
+    gc.collect()
+    if os.path.exists(temp_u16_path):
+        try:
+            os.remove(temp_u16_path)
+        except Exception:
+            pass
 
-        tifffile.imwrite(tif_ori_path, mmap_rgb, compression='zlib', photometric='rgb', metadata={'axes': 'ZYXC'}, bigtiff=True)
-        del mmap_rgb
-        gc.collect()
-        if os.path.exists(temp_rgb_path):
-            try:
-                os.remove(temp_rgb_path)
-            except Exception:
-                pass
-    else:
-        print("\n--- Skipping Orientation Specialist (Mode = Intensity Only) ---", flush=True)
 
     del vol_float
     gc.collect()
 
     print(f"\n================================================================================")
-    print(f" INFERENCE COMPLETE [{mode_label}]: Exports generated successfully!")
-    if do_intensity:
-        if export_npy:
-            print(f"  - Intensity Potential Field:   {out_npy_int}")
-        print(f"  - Raw Probability TIFF:        {output_prefix}_raw_probability.tif")
-    if do_orientation:
-        if export_npy:
-            print(f"  - 3D Orientation Vector Field: {out_npy_ori}")
-        print(f"  - Orientation RGB TIFF:        {output_prefix}_orientation_rgb.tif")
+    if export_npy:
+        print(f"  - Intensity Potential Field:   {out_npy_int}")
+    print(f"  - Raw Probability TIFF:        {output_prefix}_raw_probability.tif")
     if export_npy and out_npy_vol and out_npy_vol.endswith('.npy'):
         print(f"  - Binary Volume:               {out_npy_vol}")
     print(f"================================================================================\n")
 
     return (
-        out_npy_int if (do_intensity or os.path.exists(out_npy_int)) else None,
-        out_npy_ori if (do_orientation or os.path.exists(out_npy_ori)) else None,
+        out_npy_int if (os.path.exists(out_npy_int)) else None,
         out_npy_vol
     )
 
@@ -400,14 +304,7 @@ if __name__ == '__main__':
     _default_input = get_default_input_volume()
     parser = argparse.ArgumentParser(description="Sliding-Window Neural Field Inference")
     parser.add_argument('--input', type=str, default=_default_input, help=f"Path to input .tif volume (default: {_default_input})")
-    parser.add_argument('--mode', type=str, default='both', choices=['both', 'intensity', 'orientation', 'intensity_only', 'orientation_only'],
-                        help="Inference mode: 'both' (default), 'intensity', or 'orientation'")
-    parser.add_argument('--intensity-only', action='store_true', help="Shortcut to run only Intensity Specialist")
-    parser.add_argument('--orientation-only', action='store_true', help="Shortcut to run only Orientation Specialist")
-    parser.add_argument('--skip-intensity', action='store_true', help="Skip Intensity Specialist (runs Orientation only)")
-    parser.add_argument('--skip-orientation', action='store_true', help="Skip Orientation Specialist (runs Intensity only)")
     parser.add_argument('--intensity-ckpt', type=str, default='checkpoints/best_intensity_unet.pth', help="Path to Intensity model checkpoint")
-    parser.add_argument('--orientation-ckpt', type=str, default='checkpoints/best_orientation_unet.pth', help="Path to Orientation model checkpoint")
     parser.add_argument('--patch-size', type=int, default=64, help="3D sliding window patch cube size")
     parser.add_argument('--stride', type=int, default=32, help="Sliding window stride step")
     parser.add_argument('--batch-size', type=int, default=4, help="GPU batch size")
@@ -418,22 +315,14 @@ if __name__ == '__main__':
                         help="Export intermediate volumes as uncompressed .npy arrays (default: False)")
     args = parser.parse_args()
 
-    mode = args.mode
-    if args.intensity_only or args.skip_orientation:
-        mode = 'intensity'
-    elif args.orientation_only or args.skip_intensity:
-        mode = 'orientation'
-
     run_inference(
         input_path=args.input,
         intensity_ckpt=args.intensity_ckpt,
-        orientation_ckpt=args.orientation_ckpt,
         patch_size=args.patch_size,
         stride=args.stride,
         batch_size=args.batch_size,
         base_channels=args.base_channels,
         output_prefix=args.output_prefix,
-        mode=mode,
         chunk_size=args.chunk_size,
         export_npy=args.export_npy
     )
