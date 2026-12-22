@@ -16,6 +16,9 @@ def compute_analytical_orientation_from_gad(
     Computes continuous 3D Gaussian distribution target I(x) = exp(-d(x, C)^2 / (2 * sigma^2)) with std = 1.0
     placed directly on the exact ground truth centerline C, along with 3D fiber unit orientation vectors.
     """
+    alpha = 0.3  # TODO
+    sigma_min = 0.7
+    delta = 1.0
     t0 = time.time()
     print(f"Loading GAD geometry file: {gad_path}...", flush=True)
     with open(gad_path, 'r', encoding='utf-8') as f:
@@ -38,6 +41,7 @@ def compute_analytical_orientation_from_gad(
     all_spine_pts = []
     all_spine_tangs = []
     all_spine_objs = []
+    all_spine_r = []
 
     for obj_idx in range(1, num_objects + 1):
         obj_key = f'Object{obj_idx}'
@@ -89,9 +93,13 @@ def compute_analytical_orientation_from_gad(
         all_spine_tangs.append(dense_tangs)
         all_spine_objs.append(np.full(len(dense_pts), obj_idx, dtype=np.int32))
 
+        r_vox = obj["Diameter"] / 2 / voxel_length
+        all_spine_r.append(np.full(len(dense_pts), r_vox, np.float32))
+
     all_spine_pts = np.vstack(all_spine_pts) % domain_length
     all_spine_tangs = np.vstack(all_spine_tangs)
     all_spine_objs = np.concatenate(all_spine_objs)
+    all_spine_r = np.concatenate(all_spine_r)
     print(f"Generated {len(all_spine_pts)} interpolated exact spine points across {num_objects} fibers.", flush=True)
 
     print("Building periodic 3D cKDTree for exact centerline Gaussian distribution & intersection subtraction...", flush=True)
@@ -126,12 +134,17 @@ def compute_analytical_orientation_from_gad(
     sec_dists = np.where(has_diff, dists[np.arange(len(dists)), diff_col_idx], 999.0)
 
     # 1. Single Fiber Centerline Gaussian Probability Field G1(x) in [0, 1]
-    g1 = np.exp(- (primary_dists ** 2) / (2.0 * (sigma ** 2)))
+    r1 = all_spine_r[primary_indices]
+    sigma1 = np.maximum(sigma_min, alpha*r1)
+    g1 = np.exp(- (primary_dists ** 2) / (2.0 * (sigma1 ** 2)))
     g1[g1 < 1e-4] = 0.0
 
     # 2. Intersection Gaussian Field G_cross(x) centered at crossing pixels (where two fibers intersect)
     sigma_cross = 1.5
-    cross_mask = (primary_dists <= 3.0) & (sec_dists <= 3.0)
+    r2 = all_spine_r[indices[np.arange(len(dists)), diff_col_idx]]
+    s1, s2 = primary_dists - r1, sec_dists - r2
+    cross_mask = has_diff & (s1 <= delta) & (s2 <= delta)
+    #cross_mask = (primary_dists <= 3.0) & (sec_dists <= 3.0)
     g_cross = np.zeros_like(primary_dists)
     g_cross[cross_mask] = np.exp(- (primary_dists[cross_mask]**2 + sec_dists[cross_mask]**2) / (2.0 * (sigma_cross ** 2)))
 

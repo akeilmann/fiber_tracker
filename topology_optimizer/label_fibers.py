@@ -205,7 +205,7 @@ def label_fibers(inst_skel, fg_threshold, vol_threshold, max_watershed_voxels,
     """
     Assign every foreground voxel to a fiber, starting from the labeled centerlines.
 
-    As in Griesser et al. (2023), the labeled centerlines serve as seeds.
+    As in Griesser et al. (2022), the labeled centerlines serve as seeds.
     Within each 26-connected component of the foreground (*build_foreground*):
 
     * a component with the seeds of one fiber receives that fiber's label;
