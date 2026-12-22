@@ -2,7 +2,7 @@
 run_end_to_end.py
 =================
 Master 1-Click End-to-End Pipeline:
-  1. Sliding-Window Neural Field Inference (Intensity & Orientation U-Nets)
+  1. Sliding-Window Neural Field Inference
   2. 3D Medial Axis Extraction & Spur Pruning
   3. Orientation-Guided Transverse H-Severing
   4. Fragment Graph Construction with Robust Durable Endpoint Averaging
@@ -32,7 +32,6 @@ def main():
     parser = argparse.ArgumentParser(description="Master End-to-End Fiber Resolution Pipeline")
     parser.add_argument('--input', type=str, default=_default_input, help=f"Input microscopy volume (.tif) (default: {_default_input})")
     parser.add_argument('--intensity-ckpt', type=str, default='checkpoints/best_intensity_unet.pth')
-    parser.add_argument('--orientation-ckpt', type=str, default='checkpoints/best_orientation_unet.pth')
     parser.add_argument('--patch-size', type=int, default=64)
     parser.add_argument('--stride', type=int, default=32)
     parser.add_argument('--batch-size', type=int, default=4)
@@ -46,7 +45,7 @@ def main():
                         help="Physical voxel size in meters for .gad export (default: 1e-06)")
     parser.add_argument('--export-npy', action='store_true', default=False,
                         help="Export resolved volumes and centerlines as .npy arrays (default: False)")
-    parser.add_argument('--orientation-method', choices=['unet', 'structure_tensor', 'precomputed'],
+    parser.add_argument('--orientation-method', choices=['structure_tensor', 'precomputed'],
                         default='structure_tensor')
     parser.add_argument('--orientation-file', type=str, default=None,
                         help="For 'precomputed': float32 .npy, (3,D,H,W), components (vz,vy,vx)")
@@ -63,21 +62,17 @@ def main():
     print("=" * 90)
     print(" EXECUTING END-TO-END FIBER RESOLUTION & TOPOLOGY OPTIMIZATION PIPELINE ")
     print("=" * 90)
-    mode = 'both' if args.orientation_method == 'unet' else 'intensity'
-    print(args.orientation_method)
 
     # 1. Neural Field Inference
-    int_path, ori_path, vol_path = run_inference(
+    int_path, vol_path = run_inference(
         input_path=args.input,
         intensity_ckpt=args.intensity_ckpt,
-        orientation_ckpt=args.orientation_ckpt,
         patch_size=args.patch_size,
         stride=args.stride,
         batch_size=args.batch_size,
         output_prefix=temp_prefix,
         chunk_size=args.chunk_size,
         export_npy=args.export_npy,
-        mode=mode,
     )
     if args.orientation_method == 'structure_tensor':
         ori_path = f"{temp_prefix}_orientation_st.npy"
